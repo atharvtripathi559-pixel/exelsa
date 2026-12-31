@@ -1,0 +1,6 @@
+{
+  "name": "Exelsa",
+  "description": "Discover. Collaborate. Launch. Opportunity discovery, application tracking, student team incubator, and Gemini AI Scout for high school students ages 14–17.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

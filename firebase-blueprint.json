@@ -1,0 +1,201 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private student profile stored strictly for the authenticated owner or admin.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "email": { "type": "string", "format": "email", "maxLength": 120 },
+        "age": { "type": "integer" },
+        "grade": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "city": { "type": "string", "maxLength": 60 },
+        "country": { "type": "string", "maxLength": 60 },
+        "interests": { "type": "array", "description": "Up to 6 interest tags" },
+        "needsFinancialAid": { "type": "boolean" },
+        "onboarded": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "age", "grade", "interests", "needsFinancialAid", "onboarded", "createdAt", "updatedAt"]
+    },
+    "Opportunity": {
+      "title": "Opportunity",
+      "description": "Curated or AI-scouted program listing managed strictly by the Exelsa admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "organization": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "category": { "type": "string", "enum": ["Summer Program", "Winter Program", "Internship", "Research", "Volunteering"] },
+        "scope": { "type": "string", "enum": ["Local", "National", "International", "Online"] },
+        "location": { "type": "string", "maxLength": 100 },
+        "deadline": { "type": "string", "maxLength": 20, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "minAge": { "type": "integer" },
+        "maxAge": { "type": "integer" },
+        "cost": { "type": "string", "enum": ["Free", "Full Financial Aid", "Paid"] },
+        "costDetails": { "type": "string", "maxLength": 250 },
+        "selectivity": { "type": "string", "maxLength": 80 },
+        "duration": { "type": "string", "maxLength": 80 },
+        "summary": { "type": "string", "maxLength": 600 },
+        "eligibility": { "type": "array", "description": "Up to 15 criteria strings" },
+        "benefits": { "type": "array", "description": "Up to 15 benefit strings" },
+        "interests": { "type": "array", "description": "Up to 10 interest tags" },
+        "applyUrl": { "type": "string", "maxLength": 500 },
+        "officialUrl": { "type": "string", "maxLength": 500 },
+        "applicationTips": { "type": "string", "maxLength": 600 },
+        "source": { "type": "string", "enum": ["Founder Curated", "AI Daily Scout"] },
+        "status": { "type": "string", "enum": ["published", "review_queue"] },
+        "founderGuide": { "type": "string", "maxLength": 15000 },
+        "bannerImage": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "organization", "category", "scope", "location", "deadline", "minAge", "maxAge", "cost", "summary", "applyUrl", "source", "status", "founderGuide", "createdAt", "updatedAt"]
+    },
+    "TrackerEntry": {
+      "title": "TrackerEntry",
+      "description": "Private application tracking item owned by a single student.",
+      "type": "object",
+      "properties": {
+        "opportunityId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "stage": { "type": "string", "enum": ["Saved", "Preparing", "Essays & LORs", "Submitted", "Decision"] },
+        "checklist": { "type": "array", "description": "Up to 25 document checklist items" },
+        "notes": { "type": "string", "maxLength": 5000 },
+        "aiRoadmap": { "type": "string", "maxLength": 16000 },
+        "snapshot": { "type": "object", "description": "Optional program snapshot for AI Scout discoveries saved privately" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["opportunityId", "ownerUid", "stage", "checklist", "notes", "updatedAt"]
+    },
+    "StudentProject": {
+      "title": "StudentProject",
+      "description": "Publicly browsable student team incubator post without personal contact PII.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "category": { "type": "string", "enum": ["Research Paper", "Tech/App", "Social Impact/NGO", "Olympiad/Competition"] },
+        "creatorUid": { "type": "string", "maxLength": 128 },
+        "creatorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "creatorHandle": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "description": { "type": "string", "minLength": 5, "maxLength": 1200 },
+        "rolesNeeded": { "type": "array", "description": "Up to 10 roles" },
+        "skillsAndEligibility": { "type": "string", "maxLength": 280 },
+        "weeklyHours": { "type": "string", "maxLength": 60 },
+        "filledSpots": { "type": "integer" },
+        "totalSpots": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "category", "creatorUid", "creatorName", "creatorHandle", "description", "rolesNeeded", "skillsAndEligibility", "weeklyHours", "filledSpots", "totalSpots", "createdAt", "updatedAt"]
+    },
+    "TeamRequest": {
+      "title": "TeamRequest",
+      "description": "Private join application visible only to the applicant, project creator, or admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "applicantUid": { "type": "string", "maxLength": 128 },
+        "applicantName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "applicantAge": { "type": "integer" },
+        "applicantGrade": { "type": "string", "maxLength": 40 },
+        "roleRequested": { "type": "string", "maxLength": 80 },
+        "pitch": { "type": "string", "minLength": 5, "maxLength": 1000 },
+        "skills": { "type": "string", "maxLength": 300 },
+        "portfolioUrl": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["pending", "accepted", "declined"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "projectId", "applicantUid", "applicantName", "applicantAge", "applicantGrade", "roleRequested", "pitch", "skills", "status", "createdAt", "updatedAt"]
+    },
+    "PostReport": {
+      "title": "PostReport",
+      "description": "Moderation report accessible only to the Exelsa admin after submission.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectTitle": { "type": "string", "maxLength": 140 },
+        "reason": { "type": "string", "maxLength": 80 },
+        "details": { "type": "string", "maxLength": 1000 },
+        "reporterUid": { "type": "string", "maxLength": 128 },
+        "reportedBy": { "type": "string", "maxLength": 80 },
+        "resolved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "projectId", "projectTitle", "reason", "details", "reporterUid", "reportedBy", "resolved", "createdAt", "updatedAt"]
+    },
+    "ScoutRunLog": {
+      "title": "ScoutRunLog",
+      "description": "Admin-only audit log of autonomous daily Gemini Scout runs.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "timestamp": { "type": "string", "maxLength": 40 },
+        "trigger": { "type": "string", "enum": ["manual", "auto_daily"] },
+        "foundCount": { "type": "integer" },
+        "addedCount": { "type": "integer" },
+        "mode": { "type": "string", "enum": ["auto_publish", "review_queue"] },
+        "summary": { "type": "string", "maxLength": 600 },
+        "status": { "type": "string", "enum": ["success", "error"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "timestamp", "trigger", "foundCount", "addedCount", "mode", "summary", "status", "createdAt"]
+    },
+    "AdminSettings": {
+      "title": "AdminSettings",
+      "description": "Autonomous AI Scout schedule and publishing mode stored in app_settings/scout.",
+      "type": "object",
+      "properties": {
+        "autoPublish": { "type": "boolean" },
+        "lastScoutRun": { "type": "string", "maxLength": 60 },
+        "lastScoutRunAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["autoPublish", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private student profile documents keyed by Firebase Auth UID."
+    },
+    "/users/{userId}/tracker/{opportunityId}": {
+      "schema": { "$ref": "#/entities/TrackerEntry" },
+      "description": "Private application tracker items for each student."
+    },
+    "/opportunities/{opportunityId}": {
+      "schema": { "$ref": "#/entities/Opportunity" },
+      "description": "Global opportunities directory. Published items readable; admin edits/deletes; rate-limited AI Daily Scout create allowed when autoPublish is true."
+    },
+    "/ai_review_queue/{itemId}": {
+      "schema": { "$ref": "#/entities/Opportunity" },
+      "description": "Pending AI Daily Scout opportunities awaiting admin approval. Rate-limited verified create; strictly admin read/update/delete."
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/StudentProject" },
+      "description": "Public student project incubator posts containing no email or phone PII."
+    },
+    "/projects/{projectId}/requests/{requestId}": {
+      "schema": { "$ref": "#/entities/TeamRequest" },
+      "description": "Private join requests scoped to applicant, project creator, or admin."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/PostReport" },
+      "description": "Reported posts moderation queue. Verified users create; only admin reads/updates/deletes."
+    },
+    "/ai_scout_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ScoutRunLog" },
+      "description": "Autonomous AI Scout run history. Admin read/write; rate-limited auto_daily create for verified clients."
+    },
+    "/app_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/AdminSettings" },
+      "description": "Global AI Scout settings (app_settings/scout). Public read of scout doc; admin changes autoPublish; rate-limited lastScoutRun advance."
+    }
+  }
+}

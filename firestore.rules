@@ -1,0 +1,456 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 1: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Shared hardened primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerified() && request.auth.token.email == 'atharvtripathi559@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidUrl(url) {
+      return url is string && url.size() <= 500 && url.matches('^https?://.*');
+    }
+
+    function isValidStringList(listVal, maxItems) {
+      return listVal is list
+        && listVal.size() <= maxItems
+        && (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() <= 200));
+    }
+
+    // Validation Blueprint: UserProfile
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['name', 'age', 'grade', 'interests', 'needsFinancialAid', 'onboarded', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'email', 'age', 'grade', 'city', 'country', 'interests', 'needsFinancialAid', 'onboarded', 'createdAt', 'updatedAt'])
+        && isValidString(data.name, 1, 80)
+        && (!('email' in data) || (data.email is string && data.email.size() <= 120 && data.email == request.auth.token.email))
+        && data.age is int && data.age >= 14 && data.age <= 17
+        && isValidString(data.grade, 1, 40)
+        && isValidOptionalString(data, 'city', 60)
+        && isValidOptionalString(data, 'country', 60)
+        && isValidStringList(data.interests, 6)
+        && data.needsFinancialAid is bool
+        && data.onboarded is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && request.auth.uid == userId;
+    }
+
+    // Validation Blueprint: Opportunity (shared by opportunities and ai_review_queue)
+    function isValidOpportunity(data, oppId) {
+      return data.keys().hasAll(['id', 'title', 'organization', 'category', 'scope', 'location', 'deadline', 'minAge', 'maxAge', 'cost', 'summary', 'applyUrl', 'source', 'status', 'founderGuide', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'title', 'organization', 'category', 'scope', 'location', 'deadline', 'minAge', 'maxAge', 'cost', 'costDetails', 'selectivity', 'duration', 'summary', 'eligibility', 'benefits', 'interests', 'applyUrl', 'officialUrl', 'applicationTips', 'source', 'status', 'founderGuide', 'bannerImage', 'createdAt', 'updatedAt'])
+        && data.id == oppId
+        && isValidId(data.id)
+        && isValidString(data.title, 2, 140)
+        && isValidString(data.organization, 2, 120)
+        && data.category in ['Summer Program', 'Winter Program', 'Internship', 'Research', 'Volunteering']
+        && data.scope in ['Local', 'National', 'International', 'Online']
+        && isValidString(data.location, 1, 100)
+        && data.deadline is string && data.deadline.size() <= 20 && data.deadline.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.minAge is int && data.minAge >= 13 && data.minAge <= 18
+        && data.maxAge is int && data.maxAge >= data.minAge && data.maxAge <= 18
+        && data.cost in ['Free', 'Full Financial Aid', 'Paid']
+        && isValidOptionalString(data, 'costDetails', 250)
+        && isValidOptionalString(data, 'selectivity', 80)
+        && isValidOptionalString(data, 'duration', 80)
+        && isValidString(data.summary, 2, 600)
+        && (!('eligibility' in data) || isValidStringList(data.eligibility, 15))
+        && (!('benefits' in data) || isValidStringList(data.benefits, 15))
+        && (!('interests' in data) || isValidStringList(data.interests, 10))
+        && isValidUrl(data.applyUrl)
+        && (!('officialUrl' in data) || isValidUrl(data.officialUrl))
+        && isValidOptionalString(data, 'applicationTips', 600)
+        && data.source in ['Founder Curated', 'AI Daily Scout']
+        && data.status in ['published', 'review_queue']
+        && isValidString(data.founderGuide, 0, 15000)
+        && isValidOptionalString(data, 'bannerImage', 300)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isScoutWindowOpen() {
+      return exists(/databases/$(database)/documents/app_settings/scout)
+        && (
+          !('lastScoutRunAt' in get(/databases/$(database)/documents/app_settings/scout).data)
+          || get(/databases/$(database)/documents/app_settings/scout).data.lastScoutRunAt == null
+          || request.time > get(/databases/$(database)/documents/app_settings/scout).data.lastScoutRunAt + duration.value(24, 'h')
+        );
+    }
+
+    function isAutoPublishEnabled() {
+      return exists(/databases/$(database)/documents/app_settings/scout)
+        && get(/databases/$(database)/documents/app_settings/scout).data.autoPublish == true;
+    }
+
+    // Validation Blueprint: TrackerEntry
+    function isValidTrackerEntry(data, userId, oppId) {
+      return data.keys().hasAll(['opportunityId', 'ownerUid', 'stage', 'checklist', 'notes', 'updatedAt'])
+        && data.keys().hasOnly(['opportunityId', 'ownerUid', 'stage', 'checklist', 'notes', 'aiRoadmap', 'snapshot', 'updatedAt'])
+        && data.opportunityId == oppId
+        && isValidId(data.opportunityId)
+        && data.ownerUid == userId
+        && data.ownerUid == request.auth.uid
+        && data.stage in ['Saved', 'Preparing', 'Essays & LORs', 'Submitted', 'Decision']
+        && data.checklist is list && data.checklist.size() <= 25
+        && (data.checklist.size() == 0 || data.checklist[0] is map)
+        && isValidString(data.notes, 0, 5000)
+        && isValidOptionalString(data, 'aiRoadmap', 16000)
+        && (!('snapshot' in data) || (data.snapshot is map && data.snapshot.keys().size() <= 16))
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: StudentProject (No email or phone PII permitted)
+    function isValidStudentProject(data, projectId) {
+      return data.keys().hasAll(['id', 'title', 'category', 'creatorUid', 'creatorName', 'creatorHandle', 'description', 'rolesNeeded', 'skillsAndEligibility', 'weeklyHours', 'filledSpots', 'totalSpots', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'title', 'category', 'creatorUid', 'creatorName', 'creatorHandle', 'description', 'rolesNeeded', 'skillsAndEligibility', 'weeklyHours', 'filledSpots', 'totalSpots', 'createdAt', 'updatedAt'])
+        && data.id == projectId
+        && isValidId(data.id)
+        && isValidString(data.title, 2, 120)
+        && data.category in ['Research Paper', 'Tech/App', 'Social Impact/NGO', 'Olympiad/Competition']
+        && isValidString(data.creatorUid, 1, 128)
+        && isValidString(data.creatorName, 1, 80)
+        && isValidString(data.creatorHandle, 2, 40)
+        && isValidString(data.description, 5, 1200)
+        && isValidStringList(data.rolesNeeded, 10)
+        && isValidString(data.skillsAndEligibility, 0, 280)
+        && isValidString(data.weeklyHours, 1, 60)
+        && data.filledSpots is int && data.filledSpots >= 1 && data.filledSpots <= 8
+        && data.totalSpots is int && data.totalSpots >= 2 && data.totalSpots <= 8
+        && data.filledSpots <= data.totalSpots
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: TeamRequest
+    function isValidTeamRequest(data, projectId, requestId) {
+      return data.keys().hasAll(['id', 'projectId', 'applicantUid', 'applicantName', 'applicantAge', 'applicantGrade', 'roleRequested', 'pitch', 'skills', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'projectId', 'applicantUid', 'applicantName', 'applicantAge', 'applicantGrade', 'roleRequested', 'pitch', 'skills', 'portfolioUrl', 'status', 'createdAt', 'updatedAt'])
+        && data.id == requestId
+        && isValidId(data.id)
+        && data.projectId == projectId
+        && isValidId(data.projectId)
+        && isValidString(data.applicantUid, 1, 128)
+        && isValidString(data.applicantName, 1, 80)
+        && data.applicantAge is int && data.applicantAge >= 14 && data.applicantAge <= 17
+        && isValidString(data.applicantGrade, 1, 40)
+        && isValidString(data.roleRequested, 1, 80)
+        && isValidString(data.pitch, 5, 1000)
+        && isValidString(data.skills, 0, 300)
+        && (!('portfolioUrl' in data) || isValidUrl(data.portfolioUrl))
+        && data.status in ['pending', 'accepted', 'declined']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: PostReport
+    function isValidPostReport(data, reportId) {
+      return data.keys().hasAll(['id', 'projectId', 'projectTitle', 'reason', 'details', 'reporterUid', 'reportedBy', 'resolved', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'projectId', 'projectTitle', 'reason', 'details', 'reporterUid', 'reportedBy', 'resolved', 'createdAt', 'updatedAt'])
+        && data.id == reportId
+        && isValidId(data.id)
+        && isValidId(data.projectId)
+        && isValidString(data.projectTitle, 1, 140)
+        && isValidString(data.reason, 1, 80)
+        && isValidString(data.details, 0, 1000)
+        && isValidString(data.reporterUid, 1, 128)
+        && isValidString(data.reportedBy, 1, 80)
+        && data.resolved is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: ScoutRunLog
+    function isValidScoutRunLog(data, logId) {
+      return data.keys().hasAll(['id', 'timestamp', 'trigger', 'foundCount', 'addedCount', 'mode', 'summary', 'status', 'createdAt'])
+        && data.keys().hasOnly(['id', 'timestamp', 'trigger', 'foundCount', 'addedCount', 'mode', 'summary', 'status', 'createdAt'])
+        && data.id == logId
+        && isValidId(data.id)
+        && isValidString(data.timestamp, 1, 40)
+        && data.trigger in ['manual', 'auto_daily']
+        && data.foundCount is int && data.foundCount >= 0 && data.foundCount <= 50
+        && data.addedCount is int && data.addedCount >= 0 && data.addedCount <= 50
+        && data.mode in ['auto_publish', 'review_queue']
+        && isValidString(data.summary, 1, 600)
+        && data.status in ['success', 'error']
+        && data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: AdminSettings (app_settings/scout)
+    function isValidAdminSettings(data) {
+      return data.keys().hasAll(['autoPublish', 'updatedAt'])
+        && data.keys().hasOnly(['autoPublish', 'lastScoutRun', 'lastScoutRunAt', 'updatedAt'])
+        && data.autoPublish is bool
+        && (!('lastScoutRun' in data) || data.lastScoutRun == null || isValidString(data.lastScoutRun, 0, 60))
+        && (!('lastScoutRunAt' in data) || data.lastScoutRunAt == null || data.lastScoutRunAt is timestamp)
+        && data.updatedAt is timestamp;
+    }
+
+    // 1. Private User Profiles (PII isolated)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isVerified()
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerified()
+        && (isOwner(userId) || isAdmin())
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'age', 'grade', 'city', 'country', 'interests', 'needsFinancialAid', 'onboarded', 'updatedAt']);
+      allow delete: if isValidId(userId) && isAdmin();
+
+      // 2. Private User Tracker Entries
+      match /tracker/{opportunityId} {
+        allow get: if isValidId(userId) && isValidId(opportunityId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId)
+          && isValidId(opportunityId)
+          && isVerified()
+          && isOwner(userId)
+          && isValidTrackerEntry(incoming(), userId, opportunityId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(opportunityId)
+          && isVerified()
+          && isOwner(userId)
+          && isValidTrackerEntry(incoming(), userId, opportunityId)
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().opportunityId == existing().opportunityId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['stage', 'checklist', 'notes', 'aiRoadmap', 'snapshot', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(opportunityId) && isVerified() && (isOwner(userId) || isAdmin());
+      }
+    }
+
+    // 3. Opportunities Catalog (Admin full write; rate-limited AI Daily Scout create only when autoPublish == true)
+    match /opportunities/{opportunityId} {
+      allow get: if isValidId(opportunityId) && (existing().status == 'published' || isAdmin());
+      allow list: if existing().status == 'published' || isAdmin();
+      allow create: if isValidId(opportunityId)
+        && isValidOpportunity(incoming(), opportunityId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isVerified()
+            && incoming().source == 'AI Daily Scout'
+            && incoming().status == 'published'
+            && isAutoPublishEnabled()
+            && isScoutWindowOpen()
+          )
+        );
+      allow update: if isValidId(opportunityId)
+        && isAdmin()
+        && isValidOpportunity(incoming(), opportunityId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'organization', 'category', 'scope', 'location', 'deadline', 'minAge', 'maxAge', 'cost', 'costDetails', 'selectivity', 'duration', 'summary', 'eligibility', 'benefits', 'interests', 'applyUrl', 'officialUrl', 'applicationTips', 'source', 'status', 'founderGuide', 'bannerImage', 'updatedAt']);
+      allow delete: if isValidId(opportunityId) && isAdmin();
+    }
+
+    // 3b. AI Review Queue (Admin read/approve/delete; rate-limited AI Daily Scout create only)
+    match /ai_review_queue/{itemId} {
+      allow get: if isValidId(itemId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(itemId)
+        && isValidOpportunity(incoming(), itemId)
+        && incoming().source == 'AI Daily Scout'
+        && incoming().status == 'review_queue'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isVerified() && isScoutWindowOpen())
+        );
+      allow update: if isValidId(itemId)
+        && isAdmin()
+        && isValidOpportunity(incoming(), itemId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(itemId) && isAdmin();
+    }
+
+    // 4. Student Project Incubator (Public non-PII reads; verified creator/admin writes)
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId);
+      allow list: if true;
+      allow create: if isValidId(projectId)
+        && isVerified()
+        && isValidStudentProject(incoming(), projectId)
+        && incoming().creatorUid == request.auth.uid
+        && incoming().filledSpots == 1
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(projectId)
+        && isVerified()
+        && isValidStudentProject(incoming(), projectId)
+        && incoming().creatorUid == existing().creatorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (existing().creatorUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'description', 'rolesNeeded', 'skillsAndEligibility', 'weeklyHours', 'filledSpots', 'totalSpots', 'updatedAt']))
+        );
+      allow delete: if isValidId(projectId)
+        && isVerified()
+        && (existing().creatorUid == request.auth.uid || isAdmin());
+
+      // 5. Team Join Requests (Master Gate scoped to applicant, parent creator, or admin)
+      match /requests/{requestId} {
+        allow get: if isValidId(projectId)
+          && isValidId(requestId)
+          && isSignedIn()
+          && (
+            existing().applicantUid == request.auth.uid ||
+            isAdmin() ||
+            get(/databases/$(database)/documents/projects/$(projectId)).data.creatorUid == request.auth.uid
+          );
+        allow list: if isSignedIn()
+          && (
+            isAdmin() ||
+            existing().applicantUid == request.auth.uid ||
+            get(/databases/$(database)/documents/projects/$(projectId)).data.creatorUid == request.auth.uid
+          );
+        allow create: if isValidId(projectId)
+          && isValidId(requestId)
+          && isVerified()
+          && isValidTeamRequest(incoming(), projectId, requestId)
+          && incoming().applicantUid == request.auth.uid
+          && incoming().status == 'pending'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/projects/$(projectId));
+        allow update: if isValidId(projectId)
+          && isValidId(requestId)
+          && isVerified()
+          && isValidTeamRequest(incoming(), projectId, requestId)
+          && incoming().applicantUid == existing().applicantUid
+          && incoming().projectId == existing().projectId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (
+              existing().status == 'pending'
+              && incoming().status in ['accepted', 'declined']
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+              && get(/databases/$(database)/documents/projects/$(projectId)).data.creatorUid == request.auth.uid
+            )
+          );
+        allow delete: if isValidId(projectId)
+          && isValidId(requestId)
+          && isVerified()
+          && (existing().applicantUid == request.auth.uid || isAdmin());
+      }
+    }
+
+    // 6. Safety Reports (Verified create; strictly admin-only read/manage)
+    match /reports/{reportId} {
+      allow get: if isValidId(reportId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(reportId)
+        && isVerified()
+        && isValidPostReport(incoming(), reportId)
+        && incoming().reporterUid == request.auth.uid
+        && incoming().resolved == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/projects/$(incoming().projectId));
+      allow update: if isValidId(reportId)
+        && isAdmin()
+        && isValidPostReport(incoming(), reportId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['resolved', 'updatedAt']);
+      allow delete: if isValidId(reportId) && isAdmin();
+    }
+
+    // 7. Autonomous AI Scout Logs (Admin read/manage; rate-limited auto_daily create for verified users)
+    match /ai_scout_logs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId)
+        && isValidScoutRunLog(incoming(), logId)
+        && incoming().createdAt == request.time
+        && (
+          isAdmin() ||
+          (isVerified() && incoming().trigger == 'auto_daily' && isScoutWindowOpen())
+        );
+      allow update: if isValidId(logId)
+        && isAdmin()
+        && isValidScoutRunLog(incoming(), logId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['summary', 'status']);
+      allow delete: if isValidId(logId) && isAdmin();
+    }
+
+    // 8. Global AI Settings (app_settings/scout readable to check 24h schedule; only admin edits autoPublish)
+    match /app_settings/{settingId} {
+      allow get: if isValidId(settingId) && (isAdmin() || settingId == 'scout');
+      allow list: if isAdmin();
+      allow create: if isValidId(settingId)
+        && isAdmin()
+        && isValidAdminSettings(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(settingId)
+        && isValidAdminSettings(incoming())
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isVerified()
+            && settingId == 'scout'
+            && incoming().autoPublish == existing().autoPublish
+            && incoming().lastScoutRunAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['lastScoutRun', 'lastScoutRunAt', 'updatedAt'])
+            && isScoutWindowOpen()
+          )
+        );
+      allow delete: if isValidId(settingId) && isAdmin();
+    }
+  }
+}
